@@ -1,16 +1,20 @@
 """Validation comparisons use fixed examples and completed checkpoints."""
 
 import csv
+import json
+import sys
 import unittest
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import torch
 from PIL import Image
 
 from dlens.sr_models import SRArchitecture, build_sr_model
 from dlens.sr_visuals import fixed_sample_ids, render_comparison
+from scripts.report_sr_scientist import main as render_main
 from scripts.report_sr_scientist import render
 
 
@@ -65,6 +69,50 @@ class VisualTests(unittest.TestCase):
         report = render(record)
         self.assertIn("![Round 1 screening](visualizations/round_01_screening.png)", report)
         self.assertIn("![Final round winners](visualizations/round_winners.png)", report)
+
+    def test_report_writes_utf8_under_cp1252_default(self):
+        orig_write_text = Path.write_text
+
+        def cp1252_write_text(self, data, encoding=None, errors=None, newline=None):
+            return orig_write_text(
+                self, data, encoding=encoding or "cp1252", errors=errors, newline=newline
+            )
+
+        record = {
+            "status": "complete",
+            "config": {"train_split": "train", "search_epochs": 10, "use_llm": False},
+            "baseline_pairs": 1,
+            "test_split_used": False,
+            "selection_rule": "rule",
+            "baseline": {"psnr_db": 30.0, "ssim": 0.8},
+            "runs": [],
+            "selection_cycles": [{
+                "cycle": 1,
+                "selected_id": None,
+                "promotion_source_ids": ["round_01_screen_01"],
+                "tuning_ids": ["round_01_tune_round_01_screen_01_02"],
+                "candidates": [{
+                    "screened_id": "round_01_screen_01",
+                    "tuning_decisions": [{
+                        "run_id": "round_01_tune_round_01_screen_01_02",
+                        "source": "deterministic",
+                        "reasoning": "Change one tuning setting using the previous validation result.",
+                        "config_before": {"learning_rate": 0.0003, "augment": False},
+                        "config_after": {"learning_rate": 0.0003, "augment": True},
+                    }],
+                }],
+            }],
+        }
+        with TemporaryDirectory() as directory:
+            run_json = Path(directory) / "sr_scientist_run.json"
+            run_json.write_text(json.dumps(record))
+            with (
+                patch.object(Path, "write_text", cp1252_write_text),
+                patch.object(sys, "argv", ["report_sr_scientist.py", str(run_json)]),
+            ):
+                render_main()
+            report = (Path(directory) / "SR_EXPERIMENT_REPORT.md").read_text(encoding="utf-8")
+        self.assertIn("augment: False → True", report)
 
 
 if __name__ == "__main__":
