@@ -66,6 +66,62 @@ class VisualTests(unittest.TestCase):
         self.assertIn("![Round 1 screening](visualizations/round_01_screening.png)", report)
         self.assertIn("![Final round winners](visualizations/round_winners.png)", report)
 
+    def test_report_separates_run_lineage_and_training_time_paragraph(self):
+        record = {
+            "status": "complete",
+            "config": {"train_split": "train", "search_epochs": 5, "use_llm": False},
+            "baseline_pairs": 2,
+            "test_split_used": False,
+            "selection_rule": "both metrics",
+            "baseline": {"psnr_db": 30.0, "ssim": 0.8},
+            "promoted_ids": ["round_01_promo_01"],
+            "family_best_ids": {"cnn": "round_01_promo_01"},
+            "total_train_seconds": 12.5,
+            "total_optimizer_steps": 40,
+            "runs": [
+                {
+                    "id": "round_01_promo_01",
+                    "stage": "promotion",
+                    "resumed_from": "round_01_screen_01",
+                    "epochs_this_stage": 5,
+                    "epochs": 10,
+                    "learning_rate": 3e-4,
+                    "loss_l1_weight": 1.0,
+                    "augment": False,
+                    "train_loss": [0.05],
+                    "architecture": {"family": "cnn", "width": 16, "depth": 2},
+                    "parameters": 1000,
+                    "psnr_db": 31.0,
+                    "ssim": 0.85,
+                    "validation": {
+                        "psnr_db": {"mean": 31.0, "std": 0.1},
+                        "ssim": {"mean": 0.85, "std": 0.01},
+                    },
+                    "checkpoint": "round_01_promo_01/model.pt",
+                },
+            ],
+            "selection_cycles": [
+                {
+                    "cycle": 1,
+                    "selected_id": "round_01_promo_01",
+                    "promotion_source_ids": ["round_01_screen_01"],
+                    "tuning_ids": [],
+                    "judge_final": [
+                        {
+                            "id": "round_01_promo_01",
+                            "psnr_db": 31.0,
+                            "ssim": 0.85,
+                            "selection_order": 1,
+                            "reason": "Selected at this stage.",
+                        },
+                    ],
+                },
+            ],
+        }
+        report = render(record)
+        self.assertIn("Selected at this stage.\n\n## Run lineage\n\n- Promoted runs:", report)
+        self.assertIn("\n\nTotal training time: 12.5 seconds;", report)
+
 
 if __name__ == "__main__":
     unittest.main()
